@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Magazyn Naczyń - Generator PDF</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --success: #16a34a;
+            --danger: #dc2626;
+            --bg: #f8fafc;
+            --card: #ffffff;
+            --text: #1e293b;
+            --accent: #f1f5f9;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { background: var(--bg); color: var(--text); padding: 15px; padding-bottom: 200px; }
+        h1 { text-align: center; margin-bottom: 5px; font-size: 1.5rem; color: var(--primary); }
+        .subtitle { text-align: center; color: #64748b; font-size: 0.9rem; margin-bottom: 20px; }
+        
+        .category-title { background: #e2e8f0; color: #334155; padding: 8px 12px; font-size: 1.1rem; font-weight: bold; border-radius: 8px; margin: 20px 0 10px 0; }
+        
+        .inventory-list { display: flex; flex-direction: column; gap: 15px; }
+        .item-card { background: var(--card); padding: 15px; border-radius: 12px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border: 1px solid #e2e8f0; }
+        .item-name { font-size: 1.05rem; font-weight: bold; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+        .item-price { font-size: 0.85rem; color: #64748b; font-weight: normal; }
+        
+        .status-container { display: flex; justify-content: space-between; margin-bottom: 8px; background: var(--accent); padding: 10px; border-radius: 8px; }
+        .status-box { text-align: center; flex: 1; }
+        .status-label { font-size: 0.75rem; color: #64748b; text-transform: uppercase; }
+        .status-val { font-size: 1.1rem; font-weight: bold; }
+        .status-val.avail { color: var(--success); }
+        .status-val.rented { color: var(--danger); }
+        
+        .item-value-live { text-align: right; font-size: 0.85rem; color: #475569; margin-bottom: 10px; font-weight: 500; }
+        
+        .rentals-section { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #cbd5e1; }
+        .rentals-title { font-size: 0.85rem; font-weight: bold; color: #64748b; margin-bottom: 5px; }
+        .rental-row { background: #fffdfa; border: 1px solid #fef08a; padding: 8px; border-radius: 6px; margin-bottom: 5px; font-size: 0.85rem; display: flex; justify-content: space-between; align-items: center; }
+        .rental-info { display: flex; flex-direction: column; }
+        .rental-date { font-size: 0.75rem; color: #64748b; margin-top: 2px; }
+        .return-row-btn { background: var(--success); color: white; border: none; padding: 4px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: bold; cursor: pointer; }
+        
+        .actions { display: flex; gap: 10px; margin-top: 10px; }
+        .btn-action { flex: 1; padding: 10px; border: none; border-radius: 8px; color: white; font-weight: bold; font-size: 0.9rem; cursor: pointer; }
+        .btn-rent { background: var(--danger); }
+        
+        .print-panel { position: fixed; bottom: 0; left: 0; right: 0; background: var(--card); padding: 12px; box-shadow: 0 -4px 15px rgba(0,0,0,0.1); display: flex; flex-direction: column; gap: 8px; z-index: 100; }
+        .global-summary { background: #eff6ff; border: 1px solid #bfdbfe; padding: 8px 12px; border-radius: 8px; font-size: 0.9rem; display: flex; justify-content: space-between; font-weight: bold; color: #1e40af; }
+        .print-actions { display: flex; gap: 10px; }
+        .btn-print { flex: 1; padding: 12px; font-size: 0.95rem; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; color: white; }
+        .btn-print-all { background: #475569; }
+        .btn-print-contractor { background: #0284c7; }
+        select { padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem; background: white; width: 100%; }
+
+        /* KONTENER PDF (Ukryty na ekranie telefonu, używany tylko przez generator) */
+        #hiddenPrintContainer { display: none; }
+
+        /* STYLIZACJA TABELI WEWNĄTRZ PLIKU PDF */
+        .pdf-page { padding: 30px; background: white; color: black; font-size: 10pt; }
+        .pdf-title { text-align: center; margin-bottom: 5px; font-size: 16pt; font-weight: bold; }
+        .pdf-meta { text-align: center; font-size: 10pt; margin-bottom: 20px; line-height: 1.4; color: #333; }
+        .pdf-table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        .pdf-table th, .pdf-table td { border: 1px solid #000; padding: 6px 8px; text-align: left; }
+        .pdf-table th { background-color: #f2f2f2; font-weight: bold; }
+        .text-center { text-align: center; }
+        .text-right { text-align: right; }
+        .pdf-total-row { font-weight: bold; font-size: 11pt; background-color: #f2f2f2; }
+        .pdf-signatures { margin-top: 50px; display: flex; justify-content: space-between; }
+        .pdf-sig-box { border-top: 1px dashed #000; width: 200px; text-align: center; padding-top: 5px; font-size: 9pt; }
+    </style>
+</head>
+<body>
+
+    <h1>📦 Magazyn Naczyń i Sprzętu</h1>
+    <div class="subtitle">Wersja mobilna z bezpośrednim pobieraniem PDF</div>
+
+    <div id="inventory" class="inventory-list"></div>
+
+    <div class="print-panel">
+        <div class="global-summary" id="globalSummary">
+            <span>Sztuk razem: 0</span>
+            <span>Wartość: 0.00 zł</span>
+        </div>
+        <select id="contractorFilter">
+            <option value="">-- Wybierz kontrahenta do PDF --</option>
+        </select>
+        <div class="print-actions">
+            <button class="btn-print btn-print-contractor" onclick="generateContractorPDF()">📄 Pobierz PDF: Wydanie</button>
+            <button class="btn-print btn-print-all" onclick="generateAllInventoryPDF()">📄 Pobierz PDF: Cały Stan</button>
+        </div>
+    </div>
+
+    <div id="hiddenPrintContainer">
+        <div id="pdfContent" class="pdf-page">
+            <h2 class="pdf-title" id="pdfTitle">RAPORT</h2>
+            <div class="pdf-meta" id="pdfMeta"></div>
+            <table class="pdf-table">
+                <thead id="pdfTableHeaders"></thead>
+                <tbody id="pdfTableBody"></tbody>
+            </table>
+            <div class="pdf-signatures">
+                <div class="pdf-sig-box">Magazynier (Podpis)</div>
+                <div class="pdf-sig-box">Odbierający / Kontrahent (Podpis)</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const defaultDatabase = [
+            { id: 1, category: "Sztućce", name: "Austin Amefa Widelec stołowy", priceStr: "0,70 zł", priceVal: 0.70, total: 750, rentals: [] },
+            { id: 2, category: "Sztućce", name: "Austin Amefa Nóż", priceStr: "0,70 zł", priceVal: 0.70, total: 750, rentals: [] },
+            { id: 3, category: "Sztućce", name: "Austin Amefa Łyżka", priceStr: "0,70 zł", priceVal: 0.70, total: 400, rentals: [] },
+            { id: 4, category: "Sztućce", name: "Austin Amefa Łyżeczka", priceStr: "0,70 zł", priceVal: 0.70, total: 400, rentals: [] },
+            { id: 5, category: "Sztućce", name: "Austin Amefa Widelczyk", priceStr: "0,70 zł", priceVal: 0.70, total: 300, rentals: [] },
+            
+            { id: 6, category: "Szkło", name: "Krosno szklanka 200ml", priceStr: "0,70 zł", priceVal: 0.70, total: 300, rentals: [] },
+            { id: 7, category: "Szkło", name: "Krosno kieliszek 25ml", priceStr: "0,70 zł", priceVal: 0.70, total: 300, rentals: [] },
+            { id: 8, category: "Szkło", name: "Kieliszek do szampana 190ml", priceStr: "0,70 zł", priceVal: 0.70, total: 300, rentals: [] },
+            { id: 9, category: "Szkło", name: "Kieliszek na wino 200ml", priceStr: "1,00 zł", priceVal: 1.00, total: 60, rentals: [] },
+            { id: 10, category: "Szkło", name: "Kieliszek na wino 260ml", priceStr: "1,00 zł", priceVal: 1.00, total: 60, rentals: [] },
+            { id: 11, category: "Szkło", name: "Dzbanek 1300ml", priceStr: "3,00 zł", priceVal: 3.00, total: 56, rentals: [] },
+            { id: 12, category: "Szkło", name: "Szklanka na piwo 330ml", priceStr: "0,70 zł", priceVal: 0.70, total: 60, rentals: [] },
+            { id: 13, category: "Szkło", name: "Szklanka na piwo 500ml", priceStr: "1,00 zł", priceVal: 1.00, total: 60, rentals: [] },
+            { id: 14, category: "Szkło", name: "Szklanka do whisky 300ml", priceStr: "1,00 zł", priceVal: 1.00, total: 60, rentals: [] },
+            { id: 15, category: "Szkło", name: "Pucharek na lody 285ml", priceStr: "0,70 zł", priceVal: 0.70, total: 300, rentals: [] },
+            { id: 16, category: "Szkło", name: "Przyprawnik na sól i pieprz", priceStr: "1,50 zł", priceVal: 1.50, total: 25, rentals: [] },
+            
+            { id: 17, category: "Zastawa", name: "Lubiana Boss Talerz obiadowy 24cm", priceStr: "1,00 zł", priceVal: 1.00, total: 250, rentals: [] },
+            { id: 18, category: "Zastawa", name: "Lubiana Boss Talerz przekąskowy 20.5cm", priceStr: "0,70 zł", priceVal: 0.70, total: 500, rentals: [] },
+            { id: 19, category: "Zastawa", name: "Lubiana Afrodyta talerz deserowy 17cm", priceStr: "0,70 zł", priceVal: 0.70, total: 300, rentals: [] },
+            { id: 20, category: "Zastawa", name: "Lubiana Afrodyta bulionówka 300 ml", priceStr: "0,70 zł", priceVal: 0.70, total: 250, rentals: [] },
+            { id: 21, category: "Zastawa", name: "Lubiana Afrodyta filiżanka spodek", priceStr: "1,00 zł", priceVal: 1.00, total: 250, rentals: [] },
+            { id: 22, category: "Zastawa", name: "Lubiana Afrodyta salaterka 18.5cm", priceStr: "2,50 zł", priceVal: 2.50, total: 50, rentals: [] },
+            { id: 23, category: "Zastawa", name: "Lubiana Afrodyta salaterka 14cm", priceStr: "1,50 zł", priceVal: 1.50, total: 25, rentals: [] },
+            { id: 24, category: "Zastawa", name: "Lubiana Afrodyta rawierka", priceStr: "3,00 zł", priceVal: 3.00, total: 25, rentals: [] },
+            { id: 25, category: "Zastawa", name: "Lubiana Afrodyta serwetnik", priceStr: "1,50 zł", priceVal: 1.50, total: 25, rentals: [] },
+            { id: 26, category: "Zastawa", name: "Półmisek prostokąt", priceStr: "2,50 zł", priceVal: 2.50, total: 75, rentals: [] },
+            { id: 27, category: "Zastawa", name: "Półmisek Boss ładny", priceStr: "2,50 zł", priceVal: 2.50, total: 45, rentals: [] },
+            
+            { id: 28, category: "Pozostałe", name: "Namiot 6x8 z oświetleniem", priceStr: "700 zł", total: 2, priceVal: 700.00, rentals: [] },
+            { id: 29, category: "Pozostałe", name: "Krzesło", priceStr: "6,00 zł", priceVal: 6.00, total: 110, rentals: [] },
+            { id: 30, category: "Pozostałe", name: "Stół 100x200", priceStr: "35,00 zł", priceVal: 35.00, total: 20, rentals: [] },
+            { id: 31, category: "Pozostałe", name: "Obrus", priceStr: "20,00 zł", priceVal: 20.00, total: 6, rentals: [] },
+            { id: 32, category: "Pozostałe", name: "Kociołek na zupę 10l", priceStr: "40,00 zł", priceVal: 40.00, total: 3, rentals: [] },
+            { id: 33, category: "Pozostałe", name: "Warnik na wodę 14l", priceStr: "40,00 zł", priceVal: 40.00, total: 3, rentals: [] },
+            { id: 34, category: "Pozostałe", name: "Podgrzewacz", priceStr: "50,00 zł", priceVal: 50.00, total: 5, rentals: [] },
+            { id: 35, category: "Pozostałe", name: "Wiaderko na szampana", priceStr: "5,00 zł", priceVal: 5.00, total: 20, rentals: [] },
+            { id: 36, category: "Pozostałe", name: "Koszyk na pieczywo", priceStr: "2,00 zł", priceVal: 2.00, total: 25, rentals: [] },
+            { id: 37, category: "Pozostałe", name: "Taca kelnerska", priceStr: "2,50 zł", priceVal: 2.50, total: 7, rentals: [] },
+            { id: 38, category: "Pozostałe", name: "Pojemnik transportowy", priceStr: "—", priceVal: 0.00, total: 28, rentals: [] },
+            { id: 39, category: "Pozostałe", name: "Pojemnik na sztućce", priceStr: "—", priceVal: 0.00, total: 7, rentals: [] }
+        ];
+
+        let items = JSON.parse(localStorage.getItem('magazyn_mobilny_v1')) || defaultDatabase;
+
+        function saveAndRender() {
+            localStorage.setItem('magazyn_mobilny_v1', JSON.stringify(items));
+            renderList();
+            updateContractorDropdown();
+        }
+
+        function rentItem(id) {
+            const item = items.find(item => item.id === id);
+            const totalRented = item.rentals.reduce((sum, r) => sum + r.amount, 0);
+            const available = item.total - totalRented;
+            
+            if (available <= 0) { alert('Brak dostępnych sztuk!'); return; }
+            
+            const amount = parseInt(prompt(`Ile sztuk "${item.name}" WYPOŻYCZASZ? (Dostępne: ${available})`, "1"));
+            if (isNaN(amount) || amount <= 0 || amount > available) { alert('Błędna ilość!'); return; }
+
+            const contractor = prompt("Wpisz nazwę kontrahenta:");
+            if (!contractor || contractor.trim() === "") return;
+
+            const now = new Date();
+            item.rentals.push({
+                rentalId: Date.now(),
+                contractor: contractor.trim(),
+                amount: amount,
+                date: now.toLocaleDateString('pl-PL'),
+                time: now.toLocaleTimeString('pl-PL', {hour: '2-digit', minute:'2-digit'})
+            });
+            saveAndRender();
+        }
+
+        function returnRental(itemId, rentalId) {
+            const item = items.find(item => item.id === itemId);
+            const rIdx = item.rentals.findIndex(r => r.rentalId === rentalId);
+            if (confirm(`Potwierdzasz zwrot?`)) {
+                item.rentals.splice(rIdx, 1);
+                saveAndRender();
+            }
+        }
+
+        function updateContractorDropdown() {
+            const dropdown = document.getElementById('contractorFilter');
+            const selected = dropdown.value;
+            let contractors = [];
+            items.forEach(item => { item.rentals.forEach(r => { if(!contractors.includes(r.contractor)) contractors.push(r.contractor); }); });
+            dropdown.innerHTML = '<option value="">-- Wybierz kontrahenta do PDF --</option>';
+            contractors.sort().forEach(c => {
+                const opt = document.createElement('option'); opt.value = c; opt.innerText = c; dropdown.appendChild(opt);
+            });
+            dropdown.value = selected;
+        }
+
+        // 🔥 GENERATOR PDF 1: WYDANIE DLA POSZCZEGÓLNEGO KONTRAHENTA
+        function generateContractorPDF() {
+            const contractorName = document.getElementById('contractorFilter').value;
+            if(!contractorName) { alert('Wybierz kontrahenta z listy!'); return; }
+
+            document.getElementById('pdfTitle').innerText = `POTWIERDZENIE WYDANIA NACZYŃ / SPRZĘTU`;
+            document.getElementById('pdfMeta').innerHTML = `
+                <strong>Kontrahent:</strong> ${contractorName}<br>
+                <strong>Data wygenerowania pliku:</strong> ${new Date().toLocaleDateString('pl-PL')} r.
+            `;
+
+            document.getElementById('pdfTableHeaders').innerHTML = `
+                <tr>
+                    <th>Artykuł / Naczynie</th>
+                    <th style="width: 80px; text-align: center;">Cena</th>
+                    <th style="width: 80px; text-align: center;">Ilość</th>
+                    <th style="width: 120px; text-align: center;">Data wydania</th>
+                </tr>
+            `;
+
+            const tbody = document.getElementById('pdfTableBody');
+            tbody.innerHTML = '';
+            let totalQty = 0;
+
+            items.forEach(item => {
+                const cRentals = item.rentals.filter(r => r.contractor === contractorName);
+                cRentals.forEach(r => {
+                    totalQty += r.amount;
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td><strong>${item.name}</strong></td>
+                        <td class="text-center">${item.priceStr}</td>
+                        <td class="text-center" style="font-weight:bold;">${r.amount} szt.</td>
+                        <td class="text-center">${r.date}</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            });
+
+            // Dodatkowy wiersz podsumowania na dole tabeli kontrahenta
+            const totalTr = document.createElement('tr');
+            totalTr.className = 'pdf-total-row';
+            totalTr.innerHTML = `
+                <td colspan="2">RAZEM WYDANO:</td>
+                <td class="text-center">${totalQty} szt.</td>
+                <td></td>
+            `;
+            tbody.appendChild(totalTr);
+
+            // Wywołujemy mechanizm pobierania pliku PDF na telefonie
+            triggerPDFDownload(`Wydanie_${contractorName}.pdf`);
+        }
+
+        // 🔥 GENERATOR PDF 2: PEŁNY STAN I FINANSE (CAŁA BAZA)
+        function generateAllInventoryPDF() {
+            document.getElementById('pdfTitle').innerText = `ZBIORCZY RAPORT STANÓW I CEN MAGAZYNOWYCH`;
+            document.getElementById('pdfMeta').innerHTML = `
+                <strong>Stan zasobów na dzień:</strong> ${new Date().toLocaleDateString('pl-PL')} r.
+            `;
+
+            document.getElementById('pdfTableHeaders').innerHTML = `
+                <tr>
+                    <th>Produkt / Wyposażenie</th>
+                    <th style="text-align: center;">Cena jedn.</th>
+                    <th style="text-align: center;">Ogółem</th>
+                    <th style="text-align: center;">W mag.</th>
+                    <th style="text-align: center;">Wypoż.</th>
+                    <th style="text-align: right;">Wartość</th>
+                </tr>
+            `;
+
+            const tbody = document.getElementById('pdfTableBody');
+            tbody.innerHTML = '';
+            let globalQty = 0;
+            let globalVal = 0;
+
+            items.forEach(item => {
+                const totalRented = item.rentals.reduce((sum, r) => sum + r.amount, 0);
+                const available = item.total - totalRented;
+                const lineVal = item.total * item.priceVal;
+
+                globalQty += item.total;
+                globalVal += lineVal;
+
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td><strong>${item.name}</strong></td>
+                    <td class="text-center">${item.priceStr}</td>
+                    <td class="text-center">${item.total}</td>
+                    <td class="text-center" style="color:green; font-weight:bold;">${available}</td>
+                    <td class="text-center" style="color:red;">${totalRented}</td>
+                    <td class="text-right">${lineVal > 0 ? lineVal.toFixed(2) + ' zł' : '—'}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            const totalTr = document.createElement('tr');
+            totalTr.className = 'pdf-total-row';
+            totalTr.innerHTML = `
+                <td colspan="2">PODSUMOWANIE RAZEM:</td>
+                <td class="text-center">${globalQty}</td>
+                <td colspan="2"></td>
+                <td class="text-right">${globalVal.toFixed(2)} zł</td>
+            `;
+            tbody.appendChild(totalTr);
+
+            triggerPDFDownload(`Pelny_Stan_Magazynu.pdf`);
+        }
+
+        // Funkcja uruchamiająca silnik html2pdf
+        function triggerPDFDownload(filename) {
+            const element = document.getElementById('pdfContent');
+            const container = document.getElementById('hiddenPrintContainer');
+            
+            // Tymczasowo pokazujemy element w tle, żeby biblioteka go "zobaczyła"
+            container.style.display = 'block';
+
+            const opt = {
+                margin:       10,
+                filename:     filename,
+                image:        { type: 'jpeg', quality: 0.98 },
+                html2canvas:  { scale: 2, useCORS: true },
+                jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+            };
+
+            html2pdf().set(opt).from(element).save().then(() => {
+                // Po wygenerowaniu ponownie go ukrywamy
+                container.style.display = 'none';
+            }).catch(err => {
+                alert("Błąd podczas generowania pliku: " + err);
+                container.style.display = 'none';
+            });
+        }
+
+        function renderList() {
+            const container = document.getElementById('inventory');
+            container.innerHTML = '';
+            const categories = ["Sztućce", "Szkło", "Zastawa", "Pozostałe"];
+            let gQty = 0; let gVal = 0;
+            
+            categories.forEach(cat => {
+                const catItems = items.filter(i => i.category === cat);
+                if(catItems.length === 0) return;
+                
+                const catHeader = document.createElement('div');
+                catHeader.className = 'category-title';
+                catHeader.innerText = cat;
+                container.appendChild(catHeader);
+                
+                catItems.forEach(item => {
+                    const totalRented = item.rentals.reduce((sum, r) => sum + r.amount, 0);
+                    const available = item.total - totalRented;
+                    const liveValue = item.total * item.priceVal;
+                    
+                    gQty += item.total; gVal += liveValue;
+                    
+                    let rentalsHtml = '';
+                    if (item.rentals.length > 0) {
+                        rentalsHtml = `<div class="rentals-section">`;
+                        item.rentals.forEach(r => {
+                            rentalsHtml += `
+                                <div class="rental-row">
+                                    <div class="rental-info">
+                                        <strong>${r.contractor}</strong>: ${r.amount} szt. <span class="rental-date">📅 ${r.date}</span>
+                                    </div>
+                                    <button class="return-row-btn" onclick="returnRental(${item.id}, ${r.rentalId})">Zwróć</button>
+                                </div>
+                            `;
+                        });
+                        rentalsHtml += `</div>`;
+                    }
+
+                    const card = document.createElement('div');
+                    card.className = 'item-card';
+                    card.innerHTML = `
+                        <div class="item-name"><span>${item.name} <span class="item-price">(${item.priceStr})</span></span></div>
+                        <div class="status-container">
+                            <div class="status-box"><div class="status-label">Razem</div><div class="status-val">${item.total}</div></div>
+                            <div class="status-box"><div class="status-label">W mag.</div><div class="status-val avail">${available}</div></div>
+                            <div class="status-box"><div class="status-label">Wypoż.</div><div class="status-val rented">${totalRented}</div></div>
+                        </div>
+                        <div class="item-value-live">Pozycja: <strong>${liveValue > 0 ? liveValue.toFixed(2) + ' zł' : '—'}</strong></div>
+                        <div class="actions"><button class="btn-action btn-rent" onclick="rentItem(${item.id})">⬇ Wypożycz</button></div>
+                        ${rentalsHtml}
+                    `;
+                    container.appendChild(card);
+                });
+            });
+            document.getElementById('globalSummary').innerHTML = `<span>Sztuk razem: ${gQty}</span><span>Wartość: ${gVal.toFixed(2)} zł</span>`;
+        }
+
+        renderList();
+        updateContractorDropdown();
+    </script>
+</body>
+</html>
